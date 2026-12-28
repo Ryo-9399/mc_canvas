@@ -4,6 +4,8 @@ import { AudioClip } from "./GlobalFunctions";
 
 declare const webkitAudioContext: typeof AudioContext;
 
+type AudioCache = { [key: string]: ((result: AudioBuffer) => void)[] | AudioBuffer | undefined };
+
 abstract class GameSoundBase<SoundInstance> {
 	ap: MasaoConstruction;
 	tdb: TagDataBase;
@@ -17,7 +19,7 @@ abstract class GameSoundBase<SoundInstance> {
 	bgm_filename: (string | null)[];
 	bgm_genzai: number;
 
-	constructor(paramTagDataBase: TagDataBase, paramApplet: MasaoConstruction) {
+	constructor(paramTagDataBase: TagDataBase, paramApplet: MasaoConstruction, previousAudioCache?: AudioCache) {
 		this.ap = paramApplet;
 		this.tdb = paramTagDataBase;
 		this.s_data = new Array(32);
@@ -48,7 +50,7 @@ abstract class GameSoundBase<SoundInstance> {
 		}
 		this.bgm_genzai = -1;
 
-		this._init();
+		this._init(previousAudioCache);
 		this._load();
 	}
 
@@ -160,7 +162,7 @@ abstract class GameSoundBase<SoundInstance> {
 		this.rs_b = -1;
 	}
 
-	protected abstract _init(): void;
+	protected abstract _init(previousAudioCache?: AudioCache): void;
 	protected abstract _load(): void;
 
 	abstract setSound(paramInt: number, paramString: string): void;
@@ -178,8 +180,8 @@ abstract class GameSoundBase<SoundInstance> {
 }
 
 class GameSoundForApplet extends GameSoundBase<AudioClip> {
-	constructor(paramTagDataBase: TagDataBase, paramApplet: MasaoConstruction) {
-		super(paramTagDataBase, paramApplet);
+	constructor(paramTagDataBase: TagDataBase, paramApplet: MasaoConstruction, previousAudioCache?: AudioCache) {
+		super(paramTagDataBase, paramApplet, previousAudioCache);
 	}
 
 	/**
@@ -339,7 +341,15 @@ class GameSoundForApplet extends GameSoundBase<AudioClip> {
 	/**
 	 * リソースを開放
 	 */
-	kill() {}
+	kill() {
+		for (const clip of [...this.s_data, ...this.bgm]) {
+			if (clip) {
+				clip.stop();
+				clip._dat.removeAttribute("src");
+				clip._dat.load();
+			}
+		}
+	}
 
 	/**
 	 * Web Audio APIを使えるかどうか判定
@@ -368,15 +378,18 @@ class GameSoundWebAudio extends GameSoundBase<AudioBuffer> {
 	dest!: AudioNode;
 	sourceNodes!: { [key: number]: AudioNode | undefined };
 	bgmSourceNodes!: { [key: number]: AudioNode | undefined };
-	audioCache!: { [key: string]: ((result: AudioBuffer) => void)[] | AudioBuffer | undefined };
+	audioCache!: AudioCache;
+	private previousAudioCache: AudioCache | undefined;
+	private requests!: Set<XMLHttpRequest>;
+	private disposed!: boolean;
 
-	constructor(paramTagDataBase: TagDataBase, paramApplet: MasaoConstruction) {
-		super(paramTagDataBase, paramApplet);
+	constructor(paramTagDataBase: TagDataBase, paramApplet: MasaoConstruction, previousAudioCache?: AudioCache) {
+		super(paramTagDataBase, paramApplet, previousAudioCache);
 
 		this.noOverlapFlag = paramTagDataBase.options["bc-no-overlap-sound"];
 	}
 
-	_init() {
+	_init(previousAudioCache?: AudioCache) {
 		var ac = "undefined" !== typeof AudioContext ? AudioContext : webkitAudioContext;
 		this.context = new ac();
 		// DynamicCompressorをかませる
@@ -389,6 +402,9 @@ class GameSoundWebAudio extends GameSoundBase<AudioBuffer> {
 
 		// オーディオデータのキャッシュ
 		this.audioCache = {};
+		this.previousAudioCache = previousAudioCache;
+		this.requests = new Set();
+		this.disposed = false;
 	}
 	_load() {
 		var ap = this.ap;
@@ -407,6 +423,7 @@ class GameSoundWebAudio extends GameSoundBase<AudioBuffer> {
 				this._loadAudioBufferInto(url, this.bgm, i);
 			}
 		}
+		this.previousAudioCache = undefined;
 	}
 	/**
 	 * 音声ファイルをXHRで読み込みcontextAudioClipに変換
@@ -420,7 +437,13 @@ class GameSoundWebAudio extends GameSoundBase<AudioBuffer> {
 	) {
 		const { audioCache, context } = this;
 		// まずcacheをまさぐる
-		const cache = audioCache[url];
+		let cache = audioCache[url];
+		if (cache == null && this.previousAudioCache) {
+			const previous = this.previousAudioCache[url];
+			if (previous && !Array.isArray(previous)) {
+				cache = audioCache[url] = previous;
+			}
+		}
 		if (cache != null) {
 			if (cache instanceof Array) {
 				// 現在読み込み中なのでコールバック一覧に追加
@@ -432,7 +455,8 @@ class GameSoundWebAudio extends GameSoundBase<AudioBuffer> {
 				});
 			} else {
 				// 読み込み終わっているのでコールバックをすぐに呼ぶ
-				setTimeout(function () {
+				setTimeout(() => {
+					if (this.disposed) return;
 					target[index] = cache;
 					if ("function" === typeof callback) {
 						callback(cache);
@@ -445,16 +469,20 @@ class GameSoundWebAudio extends GameSoundBase<AudioBuffer> {
 		const newCache: ((result: AudioBuffer) => void)[] = (audioCache[url] = []);
 
 		var xhr = new XMLHttpRequest();
+		this.requests.add(xhr);
 		xhr.open("GET", url);
 
 		xhr.responseType = "arraybuffer";
 		xhr.onload = () => {
+			this.requests.delete(xhr);
+			if (this.disposed) return;
 			var buf = xhr.response as ArrayBuffer | null;
 			if (buf == null || xhr.status === 0 || xhr.status >= 400) {
 				return;
 			}
 			decodeAudioData(context, buf).then(
-				function (result) {
+				(result) => {
+					if (this.disposed) return;
 					target[index] = result;
 					if ("function" === typeof callback) {
 						callback(result);
@@ -465,7 +493,8 @@ class GameSoundWebAudio extends GameSoundBase<AudioBuffer> {
 					});
 					audioCache[url] = result;
 				},
-				function (err) {
+				(err) => {
+					if (this.disposed) return;
 					console.error(err);
 					if ("function" === typeof callback) {
 						callback(null);
@@ -473,7 +502,9 @@ class GameSoundWebAudio extends GameSoundBase<AudioBuffer> {
 				}
 			);
 		};
-		xhr.onerror = function (err) {
+		xhr.onerror = (err) => {
+			this.requests.delete(xhr);
+			if (this.disposed) return;
 			console.error(err);
 			if ("function" === typeof callback) {
 				callback(null);
@@ -616,6 +647,12 @@ class GameSoundWebAudio extends GameSoundBase<AudioBuffer> {
 		}
 	}
 	kill() {
+		if (this.disposed) return;
+		this.disposed = true;
+		for (const xhr of this.requests) {
+			xhr.abort();
+		}
+		this.requests.clear();
 		// AudioContextを開放
 		this.context.close().catch(function (err) {
 			console.error(err);
