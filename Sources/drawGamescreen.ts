@@ -134,10 +134,15 @@ export const drawGamescreen = function (this: MainProgram) {
 	if (this.second_gazou_visible && this.second_gazou_priority === 2 && this.second_gazou_img !== null) {
 		this.maps.drawSecondImage(0, 0, true);
 	}
+	if (this.gg.screenTransform) {
+		// スポットはゲーム画面と一緒に変形し、ゲージなどは固定する。
+		drawGameScreenJSS.drawSpot.apply(this);
+		this.gg.applyScreenTransform();
+	}
 	// ゲージを表示
 	if (this.gauge_v) drawGameScreenJSS.drawHPGauge.apply(this);
 	// スポット処理
-	drawGameScreenJSS.drawSpot.apply(this);
+	if (!this.gg.screenTransform) drawGameScreenJSS.drawSpot.apply(this);
 	// 一言メッセージ
 	if (this.hitokoto_c === 0) this.hitokoto_c = -1;
 	else if (this.hitokoto_c > 0) {

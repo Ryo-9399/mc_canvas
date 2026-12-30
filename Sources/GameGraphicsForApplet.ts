@@ -40,6 +40,8 @@ class GameGraphicsForApplet {
 	system_screen_size: number;
 	system_screen_width: number;
 	system_screen_height: number;
+	screenTransform: { x: number; y: number; scale: number; angle: number } | null = null;
+	private screenTransformBuffer: HTMLCanvasElement | null = null;
 
 	constructor(dagdatabase: TagDataBase, applet: MasaoConstruction) {
 		this.tdb = dagdatabase;
@@ -332,6 +334,43 @@ class GameGraphicsForApplet {
 	 */
 	copyOS(graphics: Graphics) {
 		graphics.drawImage(this.os_img, 0, 0, this.ap);
+	}
+
+	/**
+	 * 描画済みのゲーム画面を指定座標を中心に変形する。
+	 */
+	applyScreenTransform() {
+		const transform = this.screenTransform;
+		if (!transform) return;
+		const source = this.os_img._dat;
+		const ctx = this.os_g._ctx;
+		if (!source || !ctx) throw new Error("ゲーム画面のCanvasを取得できません");
+		if (!this.screenTransformBuffer) {
+			this.screenTransformBuffer = document.createElement("canvas");
+			this.screenTransformBuffer.width = this.di.width;
+			this.screenTransformBuffer.height = this.di.height;
+		}
+		const buffer = this.screenTransformBuffer;
+		const bufferContext = buffer.getContext("2d");
+		if (!bufferContext) throw new Error("画面変形用のCanvasを取得できません");
+		bufferContext.clearRect(0, 0, buffer.width, buffer.height);
+		bufferContext.drawImage(source, 0, 0);
+
+		ctx.save();
+		try {
+			ctx.setTransform(1, 0, 0, 1, 0, 0);
+			ctx.globalAlpha = 1;
+			ctx.globalCompositeOperation = "source-over";
+			ctx.fillStyle = "black";
+			ctx.fillRect(0, 0, this.di.width, this.di.height);
+			ctx.translate(transform.x, transform.y);
+			ctx.rotate(transform.angle * Math.PI / 180);
+			ctx.scale(transform.scale, transform.scale);
+			ctx.translate(-transform.x, -transform.y);
+			ctx.drawImage(buffer, 0, 0);
+		} finally {
+			ctx.restore();
+		}
 	}
 
 	/**
