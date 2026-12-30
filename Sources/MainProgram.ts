@@ -4937,9 +4937,9 @@ class MainProgram {
 		}
 		for (var k3 = 0; k3 < this.maps.height; k3++) {
 			for (var j1 = 0; j1 < this.maps.width; j1++) {
-				var c1 = 0;
+				var c1: string | number = 0;
 				if (mainLayer) {
-					c1 = mainLayer.map[k3 - 10] ? (mainLayer.map[k3 - 10][j1 - 1] as number) : 0;
+					c1 = mainLayer.map[k3 - 10] ? mainLayer.map[k3 - 10][j1 - 1] : 0;
 					if (!c1) {
 						c1 = 0;
 					}
@@ -10707,7 +10707,14 @@ class MainProgram {
 	 * @param teki_type {(string|number)} 敵の種類
 	 * @param l {number} その敵が出現するスクロール位置
 	 */
-	tSet(x: number, y: number, teki_type: number, l: number) {
+	tSet(x: number, y: number, teki_type: string | number, l: number) {
+		const partsDefinition = this.getEnemyDefinition(teki_type);
+		const enemyCode = partsDefinition != null ? partsDefinition.nativeCode - 5000 : teki_type;
+		if (typeof enemyCode !== "number") {
+			console.warn("敵のカスタムパーツコード" + teki_type + "を解決できませんでした");
+			return;
+		}
+
 		// 敵の個数に関する後方互換性オプションがONのときは敵の数に上限設定
 		const t_limit = this.tdb.options["bc-enemy-number"] ? 219 : Infinity;
 
@@ -10722,23 +10729,20 @@ class MainProgram {
 				const characterobject = this.co_t[i];
 				characterobject.c = 10;
 				characterobject.c1 = l;
-				characterobject.c2 = teki_type;
+				characterobject.c2 = enemyCode;
 				characterobject.c3 = x;
 				characterobject.c4 = y;
 				characterobject.x = x;
 				characterobject.y = y;
-				// パーツの定義を探す
-				const partsDefinition = this.getEnemyDefinition(teki_type);
 				if (partsDefinition != null) {
 					// オブジェクトの初期化
-					characterobject.c2 = partsDefinition.nativeCode - 5000;
 					partsDefinition.native.initFactory(characterobject.c2, partsDefinition.properties)(characterobject, this);
 					// コントローラーを設定
 					characterobject.controller = partsDefinition.native.controllerFactory(partsDefinition.properties);
 					break;
 				}
 				// EnemyController未対応の敵コードの処理
-				switch (teki_type) {
+				switch (enemyCode) {
 					case 1190:
 						characterobject.c3 = x - 64;
 						characterobject.c5 = 0;
@@ -10814,12 +10818,12 @@ class MainProgram {
 			return customParts[code];
 		}
 		// ネイティブな敵を探す
-		if (code in EnemyController.available) {
+		if (typeof code === "number" && code in EnemyController.available) {
 			var obj = EnemyController.available[code as keyof typeof EnemyController.available];
 			return {
 				properties: obj.properties,
 				native: obj,
-				nativeCode: (code as number) + 5000,
+				nativeCode: code + 5000,
 			};
 		}
 		return null;
@@ -26005,7 +26009,7 @@ class MainProgram {
 	 * @param id パーツコード
 	 * @returns {number} `maps.map_bg`に格納されるべき値
 	 */
-	setChipValue(x: number, y: number, id: number) {
+	setChipValue(x: number, y: number, id: string | number) {
 		var word1 = -1;
 		switch (id) {
 			case 46:

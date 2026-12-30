@@ -7,6 +7,75 @@ import { sleep } from "../helpers/sleep";
 // Instruct chai to use matchSnapshot plugin.
 use(matchSnapshot);
 
+describe("custom enemy parts", () => {
+	it("loads string IDs and native enemy codes from an advanced map", () => {
+		const div = document.createElement("div");
+		div.id = randomString();
+		document.body.appendChild(div);
+		const game = new CanvasMasao.Game({}, div.id, {
+			"custom-loop": LoopNoop,
+			"advanced-map": {
+				stages: [{
+					size: { x: 20, y: 15 },
+					layers: [{ type: "main", map: [["custom", 5300, "100"]] }]
+				}],
+				customParts: {
+					custom: { extends: 5300, properties: { period: 3 } },
+					"100": { extends: "custom", properties: { period: 4 } }
+				}
+			}
+		});
+		try {
+			game.__st = -100;
+			game.__loop();
+			const mp = game.__mc.mp;
+			mp.mapsMakeStageData(101);
+			expect(mp.co_t).to.have.length(3);
+			expect(mp.co_t.map(enemy => enemy.c2)).to.deep.equal([300, 300, 300]);
+			expect(mp.co_t.map(enemy => enemy.x)).to.deep.equal([32, 64, 96]);
+			for (const enemy of mp.co_t) {
+				expect(enemy.c).to.equal(10);
+				expect(enemy.controller).to.be.a("function");
+				enemy.c = 300;
+				enemy.c1 = 4;
+				enemy.controller(enemy, { ana_kazu: 0, co_j: { x: 0, y: 0 } });
+			}
+			expect(mp.co_t.map(enemy => enemy.c1)).to.deep.equal([0, 5, 0]);
+
+			mp.tSet(200, 300, 1191, 100);
+			expect(mp.co_t[3].c2).to.equal(1190);
+			expect(mp.co_t[3].c3).to.equal(136);
+			expect(mp.co_t[3].c5).to.equal(1);
+		} finally {
+			game.kill();
+			div.remove();
+		}
+	});
+
+	it("rejects unresolved string IDs without allocating an enemy", () => {
+		const div = document.createElement("div");
+		div.id = randomString();
+		document.body.appendChild(div);
+		const game = new CanvasMasao.Game({}, div.id, { "custom-loop": LoopNoop });
+		const warn = console.warn;
+		const warnings = [];
+		try {
+			game.__st = -100;
+			game.__loop();
+			const mp = game.__mc.mp;
+			console.warn = message => warnings.push(message);
+			mp.tSet(0, 0, "300", 0);
+			expect(mp.co_t).to.have.length(0);
+			expect(warnings).to.have.length(1);
+			expect(warnings[0]).to.contain("300");
+		} finally {
+			console.warn = warn;
+			game.kill();
+			div.remove();
+		}
+	});
+});
+
 describe("restart resource lifecycle", () => {
 	it("releases old audio and reuses unchanged images across restarts", async () => {
 		const originalAudioContext = window.AudioContext;
