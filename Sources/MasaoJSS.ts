@@ -78,6 +78,8 @@ class MasaoJSS {
 	playSound: (s: string | number) => boolean;
 	setSound: (s: string | number, s1: string) => boolean;
 	setScrollLock: (s: string | number) => boolean;
+	setScreenTransform: (x: number, y: number, scale: number, angle: number) => void;
+	resetScreenTransform: () => void;
 	attackFire: (s: string | number, s1: string | number, s2: string | number, s3: string | number) => number;
 	addScore: (s: string | number) => boolean;
 	setPenColor: (s: string | number, s1: string | number, s2: string | number, s3?: string | number) => boolean;
@@ -1192,6 +1194,25 @@ class MasaoJSS {
 			var flag = false;
 			if (this.getMode() >= 100 && this.getMode() < 200) flag = mc.mp.setScrollLock(s);
 			return flag;
+		};
+
+		/**
+		 * ゲーム画面を画面座標(x, y)を中心に拡大・縮小、回転します。
+		 * @param {number} x 中心の画面X座標
+		 * @param {number} y 中心の画面Y座標
+		 * @param {number} scale 倍率（0より大きい値）
+		 * @param {number} angle 時計回りの角度（度）
+		 */
+		this.setScreenTransform = function (x, y, scale, angle) {
+			if (![x, y, scale, angle].every(Number.isFinite) || scale <= 0) {
+				throw new RangeError("画面変形の座標・倍率・角度は有限数で、倍率は0より大きくしてください");
+			}
+			mc.gg.screenTransform = scale === 1 && angle % 360 === 0 ? null : { x, y, scale, angle };
+		};
+
+		/** ゲーム画面の変形を解除します。 */
+		this.resetScreenTransform = function () {
+			mc.gg.screenTransform = null;
 		};
 
 		/**
