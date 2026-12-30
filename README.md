@@ -18,7 +18,7 @@ mc_canvas
 ## 🚀 開発環境のセットアップ
 
 ### 必要条件
-- [Node.js](https://nodejs.org/) (最新版推奨)
+- [Node.js](https://nodejs.org/) 22.18以降の22.x、または24.11以降（CIでは24.xを使用）
 - npm (Node.jsとともにインストールされます)
 
 ### 📥 インストール
