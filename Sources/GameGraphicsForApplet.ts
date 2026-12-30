@@ -124,13 +124,13 @@ class GameGraphicsForApplet {
 		}
 
 		this.apt_img_default_name = this.tdb.getValue("filename_pattern");
-		this.apt_img.set(this.apt_img_default_name, this.ap.getImage(this.apt_img_default_name));
+		this.apt_img.set(this.apt_img_default_name, this.ap.getInitialImage(this.apt_img_default_name));
 		// イメージを読み込めなかったときのハック
 		//if(!this.apt_img.get(this.apt_img_default_name))
 		//this.apt_img.set(this.apt_img_default_name, new ImageBuff(this.spt_kazu_x * 32, this.spt_kazu_y * 32));
 		if (this.layer_mode == 2) {
 			this.amapchip_img_default_name = this.tdb.getValue("filename_mapchip");
-			this.amapchip_img.set(this.amapchip_img_default_name, this.ap.getImage(this.amapchip_img_default_name));
+			this.amapchip_img.set(this.amapchip_img_default_name, this.ap.getInitialImage(this.amapchip_img_default_name));
 			// ハック
 			if (!this.amapchip_img.get(this.amapchip_img_default_name)) 
 				this.amapchip_img.set(this.amapchip_img_default_name, new ImageBuff(512, 512));
@@ -282,7 +282,7 @@ class GameGraphicsForApplet {
 	 * @param {string} filename ファイル名(または画像のURL,相対パス)
 	 */
 	addListImage(id: number, filename: string) {
-		this.li[id] = this.ap.getImage(filename);
+		this.li[id] = this.ap.getInitialImage(filename);
 		this.mt.push(this.li[id]);
 	}
 
@@ -293,7 +293,7 @@ class GameGraphicsForApplet {
 	 * @param {string} filename ファイル名(または画像のURL,相対パス)
 	 */
 	addListImage2(id: number, filename: string) {
-		this.li[id] = this.ap.getImage(filename);
+		this.li[id] = this.ap.getInitialImage(filename);
 	}
 
 	/**

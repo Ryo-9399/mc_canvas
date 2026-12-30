@@ -1,7 +1,7 @@
 import { GameGraphicsForApplet } from "./GameGraphicsForApplet";
 import { GameKey, GameKey_keyPressed, GameKey_keyReleased } from "./GameKey";
 import { GameMouse, GameMouse_mousePressed, GameMouse_mouseReleased } from "./GameMouse";
-import { GameSoundBase, GameSoundForApplet } from "./GameSoundForApplet";
+import { GameSoundBase, GameSoundForApplet, GameSoundWebAudio } from "./GameSoundForApplet";
 import { AudioClip, Game, rightShiftIgnoreSign, waitFor, rounddown } from "./GlobalFunctions";
 import { Color, Font, ImageBuff, Graphics } from "./ImageBuff";
 import { MainProgram } from "./MainProgram";
@@ -82,6 +82,9 @@ class MasaoConstruction {
 	firstMessage: MasaoMessage | null;
 	lastMessage: MasaoMessage | null;
 	masaoJSSAppletEmulator: MasaoJSS | null;
+	private inputListenersRelease: (() => void) | null = null;
+	private initialImages = new Map<string, ImageBuff>();
+	private previousInitialImages = new Map<string, ImageBuff>();
 
 	constructor(params: Params, __canvas: HTMLCanvasElement, __game: Game, options: Option) {
 		this.restart_f = false;
@@ -169,9 +172,16 @@ class MasaoConstruction {
 	 */
 	destroy() {
 		this.stop();
+		if (this.inputListenersRelease) {
+			this.inputListenersRelease();
+			this.inputListenersRelease = null;
+		}
 		if (this.gs != null) {
 			this.gs.kill();
+			this.gs = null!;
 		}
+		this.initialImages.clear();
+		this.previousInitialImages.clear();
 	}
 
 	paint(paramGraphics: Graphics) {
@@ -363,6 +373,13 @@ class MasaoConstruction {
 	}
 
 	init_j() {
+		const previousAudioCache = this.gs instanceof GameSoundWebAudio ? this.gs.audioCache : undefined;
+		if (this.gs != null) {
+			this.gs.kill();
+			this.gs = null!;
+		}
+		this.previousInitialImages = this.initialImages;
+		this.initialImages = new Map<string, ImageBuff>();
 		if (!this.restart_f) {
 			this.tdb = new TagDataBase();
 			this.tdb.setValueFromHTML(this);
@@ -404,7 +421,7 @@ class MasaoConstruction {
 					if (stage && stage.layers) {
 						stage.layers.forEach(layer => {
 							if (layer.src) {
-								this.getImage(layer.src);
+								this.getInitialImage(layer.src);
 							}
 						});
 					}
@@ -469,41 +486,35 @@ class MasaoConstruction {
 			this.gg.addListImage2(7, str);
 		}
 		this.gg.loadListImage();
+		this.previousInitialImages.clear();
 
 		this.gm = new GameMouse();
-		const _gm = this.gm;
-		this.__canvas.addEventListener("mousedown", (e) => {
-			e.stopImmediatePropagation();
-			// このオブジェクトにフォーカスを当てる
-			Game.focus.focus(this);
-			// ユーザーインタラクションを通知
-			this.gs.userInteract();
-			// マウスイベントを発生
-			GameMouse_mousePressed(_gm, e);
-		});
-		this.__canvas.addEventListener("mouseup", function (e) {
-			GameMouse_mouseReleased(_gm, e);
-		});
-
 		this.gk = new GameKey();
-		const _gk = this.gk;
-		let _handler = (e: KeyboardEvent) => {
-			if (Game.focus.hasFocus(this)) GameKey_keyPressed(_gk, e);
-		};
-		document.addEventListener("keydown", _handler);
-		this.__game.__resourceList.push({
-			type: "eventListener",
-			release: () => document.removeEventListener("keydown", _handler),
-		});
-
-		_handler = (e: KeyboardEvent) => {
-			if (Game.focus.hasFocus(this)) GameKey_keyReleased(_gk, e);
-		};
-		document.addEventListener("keyup", _handler);
-		this.__game.__resourceList.push({
-			type: "eventListener",
-			release: () => document.removeEventListener("keyup", _handler),
-		});
+		if (!this.inputListenersRelease) {
+			const mouseDown = (e: MouseEvent) => {
+				e.stopImmediatePropagation();
+				Game.focus.focus(this);
+				this.gs.userInteract();
+				GameMouse_mousePressed(this.gm, e);
+			};
+			const mouseUp = (e: MouseEvent) => GameMouse_mouseReleased(this.gm, e);
+			const keyDown = (e: KeyboardEvent) => {
+				if (Game.focus.hasFocus(this)) GameKey_keyPressed(this.gk, e);
+			};
+			const keyUp = (e: KeyboardEvent) => {
+				if (Game.focus.hasFocus(this)) GameKey_keyReleased(this.gk, e);
+			};
+			this.__canvas.addEventListener("mousedown", mouseDown);
+			this.__canvas.addEventListener("mouseup", mouseUp);
+			document.addEventListener("keydown", keyDown);
+			document.addEventListener("keyup", keyUp);
+			this.inputListenersRelease = () => {
+				this.__canvas.removeEventListener("mousedown", mouseDown);
+				this.__canvas.removeEventListener("mouseup", mouseUp);
+				document.removeEventListener("keydown", keyDown);
+				document.removeEventListener("keyup", keyUp);
+			};
+		}
 
 		if (this.tdb.getValueInt("audio_se_switch_wave") == 2) this.audio_se_no_wave = true;
 		if (this.tdb.getValueInt("audio_se_switch_mp3") == 2) this.audio_se_no_mp3 = true;
@@ -511,7 +522,7 @@ class MasaoConstruction {
 		if (this.tdb.getValueInt("audio_bgm_switch_wave") == 2) this.audio_bgm_no_wave = true;
 		if (this.tdb.getValueInt("audio_bgm_switch_mp3") == 2) this.audio_bgm_no_mp3 = true;
 		if (this.tdb.getValueInt("audio_bgm_switch_ogg") == 2) this.audio_bgm_no_ogg = true;
-		this.gs = new (GameSoundForApplet.factory(this.tdb))(this.tdb, this);
+		this.gs = new (GameSoundForApplet.factory(this.tdb))(this.tdb, this, previousAudioCache);
 
 		// 入力されたフォントをCSS形式に変換
 		const ParamFontToCSS = (font_params: string) => {
@@ -2232,6 +2243,15 @@ class MasaoConstruction {
 			return true;
 		}
 		return false;
+	}
+
+	getInitialImage(url: string) {
+		let img = this.initialImages.get(url) || this.previousInitialImages.get(url);
+		if (!img || img._error) {
+			img = this.getImage(url);
+		}
+		this.initialImages.set(url, img);
+		return img;
 	}
 
 	getImage(url: string) {

@@ -7,6 +7,184 @@ import { sleep } from "../helpers/sleep";
 // Instruct chai to use matchSnapshot plugin.
 use(matchSnapshot);
 
+describe("restart resource lifecycle", () => {
+	it("releases old audio and reuses unchanged images across restarts", async () => {
+		const originalAudioContext = window.AudioContext;
+		const originalXHR = window.XMLHttpRequest;
+		const contexts = [];
+		const requests = [];
+		class FakeAudioContext {
+			constructor() {
+				this.state = "running";
+				this.destination = {};
+				contexts.push(this);
+			}
+			createDynamicsCompressor() {
+				return { connect() {} };
+			}
+			decodeAudioData(buffer, resolve) {
+				this.finishDecode = () => resolve({ duration: 1 });
+			}
+			createBufferSource() {
+				return { connect() {}, start() {}, disconnect() {} };
+			}
+			close() {
+				this.state = "closed";
+				return Promise.resolve();
+			}
+		}
+		class FakeXHR {
+			constructor() {
+				this.status = 200;
+				this.response = new ArrayBuffer(1);
+				this.aborted = false;
+				requests.push(this);
+			}
+			open(method, url) {
+				this.url = url;
+			}
+			send() {}
+			abort() {
+				this.aborted = true;
+			}
+		}
+		window.AudioContext = FakeAudioContext;
+		window.XMLHttpRequest = FakeXHR;
+		const div = document.createElement("div");
+		div.id = randomString();
+		document.body.appendChild(div);
+		let game;
+		try {
+			const imageURL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
+			game = new CanvasMasao.Game({
+				se_switch: "1",
+				filename_pattern: imageURL,
+				filename_mapchip: imageURL
+			}, div.id, { "custom-loop": LoopNoop });
+			game.__st = -100;
+			game.__loop();
+			const mc = game.__mc;
+			const firstImage = mc.gg.apt_img.get(mc.gg.apt_img_default_name);
+			const firstSound = mc.gs;
+			const firstKey = mc.gk;
+			const firstMouse = mc.gm;
+			const firstRequests = requests.slice();
+			expect(firstRequests.length).to.be.greaterThan(1);
+			firstRequests[0].onload();
+			const finishPendingDecode = contexts[0].finishDecode;
+			firstRequests[1].onload();
+			contexts[0].finishDecode();
+			await Promise.resolve();
+			const cachedBuffer = firstSound.audioCache[firstRequests[1].url];
+			const cachedIndex = firstSound.s_data.indexOf(cachedBuffer);
+			expect(cachedIndex).to.be.at.least(0);
+
+			for (let i = 0; i < 4; i++) {
+				const oldContext = mc.gs.context;
+				mc.restart();
+				game.__loop();
+				expect(oldContext.state).to.equal("closed");
+				expect(mc.gg.apt_img.get(mc.gg.apt_img_default_name)).to.equal(firstImage);
+				if (i === 0) {
+					await sleep(10);
+					expect(mc.gs.s_data[cachedIndex]).to.equal(cachedBuffer);
+					expect(requests.filter(request => request.url === firstRequests[1].url)).to.have.length(1);
+					mc.gs.play(cachedIndex);
+				}
+			}
+			expect(firstRequests.slice(2).every(request => request.aborted)).to.equal(true);
+			finishPendingDecode();
+			await Promise.resolve();
+			expect(firstSound.s_data[0]).to.equal(null);
+
+			mc.tdb.setValue("filename_pattern", imageURL + "#changed");
+			mc.restart();
+			game.__loop();
+			expect(mc.gg.apt_img.get(mc.gg.apt_img_default_name)).not.to.equal(firstImage);
+			expect(mc.gg.apt_img_default_name).to.equal(imageURL + "#changed");
+
+			game.__canvas.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+			document.dispatchEvent(new KeyboardEvent("keydown", { keyCode: 38 }));
+			expect(mc.gk.up_f).to.equal(true);
+			expect(firstKey.up_f).to.equal(false);
+			expect(firstMouse.button_f).to.equal(false);
+			const key = mc.gk;
+			const mouse = mc.gm;
+			const lastContext = mc.gs.context;
+			game.kill();
+			expect(lastContext.state).to.equal("closed");
+			document.dispatchEvent(new KeyboardEvent("keyup", { keyCode: 38 }));
+			game.__canvas.dispatchEvent(new MouseEvent("mouseup"));
+			expect(key.up_f).to.equal(true);
+			expect(mouse.button_f).to.equal(true);
+		} finally {
+			if (game) game.kill();
+			window.AudioContext = originalAudioContext;
+			window.XMLHttpRequest = originalXHR;
+			div.remove();
+		}
+	});
+
+	it("reuses decoded buffers with a real replacement AudioContext", async function () {
+		if (!window.AudioContext) this.skip();
+		const originalXHR = window.XMLHttpRequest;
+		window.XMLHttpRequest = class {
+			open() {}
+			send() {}
+			abort() {}
+		};
+		const div = document.createElement("div");
+		div.id = randomString();
+		document.body.appendChild(div);
+		let game;
+		try {
+			game = new CanvasMasao.Game({ se_switch: "1" }, div.id, { "custom-loop": LoopNoop });
+			game.__st = -100;
+			game.__loop();
+			const mc = game.__mc;
+			const originalContext = mc.gs.context;
+			const url = mc.getAudioURL(mc.tdb.getValue("filename_se_start"), false);
+			const buffer = originalContext.createBuffer(1, 100, originalContext.sampleRate);
+			mc.gs.audioCache[url] = buffer;
+			mc.restart();
+			game.__loop();
+			await sleep(10);
+			expect(originalContext.state).to.equal("closed");
+			expect(mc.gs.s_data[0]).to.equal(buffer);
+			const source = mc.gs.context.createBufferSource();
+			source.buffer = mc.gs.s_data[0];
+			source.connect(mc.gs.context.destination);
+			source.start();
+		} finally {
+			if (game) game.kill();
+			window.XMLHttpRequest = originalXHR;
+			div.remove();
+		}
+	});
+
+	it("stops and releases HTML audio clips on restart", () => {
+		const div = document.createElement("div");
+		div.id = randomString();
+		document.body.appendChild(div);
+		const game = new CanvasMasao.Game({ se_switch: "1" }, div.id, {
+			"custom-loop": LoopNoop,
+			"bc-no-webaudio": true
+		});
+		try {
+			game.__st = -100;
+			game.__loop();
+			const clip = game.__mc.gs.s_data[0];
+			expect(clip._dat.hasAttribute("src")).to.equal(true);
+			game.__mc.restart();
+			game.__loop();
+			expect(clip._dat.hasAttribute("src")).to.equal(false);
+		} finally {
+			game.kill();
+			div.remove();
+		}
+	});
+});
+
 /*
  * 正男ファイルのフォーマット
  * params: paramの一覧のオブジェクト
