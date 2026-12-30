@@ -3,8 +3,9 @@
         "rootDir": "./",
         "outDir": "../dist/fx/",
         "target": "es6",
-        "downlevelIteration": true,
         "strict": true,
-        "moduleResolution": "node"
+        "module": "es2015",
+        "moduleResolution": "bundler",
+        "types": ["node"]
     }
 }

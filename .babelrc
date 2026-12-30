@@ -1,16 +1,17 @@
 {
+  "targets": {
+    "ie": "11"
+  },
   "presets": [
     [
       "@babel/preset-env",
       {
-        "modules": false,
-        "targets": {
-          "ie": 11
-        },
-        "useBuiltIns": "usage",
-        "corejs": 3
+        "modules": false
       }
     ]
   ],
-  "plugins": ["babel-plugin-transform-globalthis"]
+  "plugins": [
+    ["babel-plugin-polyfill-corejs3", { "method": "usage-global" }],
+    "babel-plugin-transform-globalthis"
+  ]
 }
