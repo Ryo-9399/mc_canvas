@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>画面の拡大・縮小・回転サンプル</title>
+	<script src="../Outputs/CanvasMasao.js"></script>
+	<style>
+		body { font-family: sans-serif; margin: 1.5em; }
+		#game { max-width: 512px; }
+		#game > canvas { width: 100%; height: auto; }
+		.controls { max-width: 512px; display: grid; gap: 0.6em; }
+		.controls label { display: grid; grid-template-columns: 7em 1fr 4em; align-items: center; gap: 0.5em; }
+		.controls input[type="number"] { grid-column: span 2; width: 100%; min-width: 0; box-sizing: border-box; }
+		.controls output { text-align: right; }
+		button { justify-self: start; }
+	</style>
+</head>
+<body>
+	<h1>画面の拡大・縮小・回転</h1>
+	<p>ゲーム画面をクリックして開始。← → で移動、Z キーでジャンプします。</p>
+	<div id="game"></div>
+	<p>中心座標には画面外の負の値も指定できます。倍率と回転角はスライダーで調整できます。プレイ中に画面をクリックすると、その位置が変形の中心になります。操作後は画面をクリックしてゲームに戻ってください。</p>
+	<div class="controls">
+		<label>中心 X <input id="center-x" type="number" step="any" value="256" aria-describedby="center-error"></label>
+		<label>中心 Y <input id="center-y" type="number" step="any" value="160" aria-describedby="center-error"></label>
+		<span id="center-error" role="status"></span>
+		<label>倍率 <input id="scale" type="range" min="0.5" max="2" step="0.05" value="1"><output id="scale-value">1.00</output></label>
+		<label>回転（度） <input id="angle" type="range" min="-180" max="180" value="0"><output id="angle-value">0</output></label>
+		<button id="reset" type="button">元に戻す</button>
+	</div>
+	<p>スコア・HP・ゲージ・ジェット・グレネード・鍵の表示は固定されます。縮小や回転で画面の外に現れる部分は黒くなり、当たり判定は変わりません。</p>
+
+	<script>
+		const controls = {
+			x: document.getElementById("center-x"),
+			y: document.getElementById("center-y"),
+			scale: document.getElementById("scale"),
+			angle: document.getElementById("angle")
+		};
+		let masao = null;
+		let hudInitialized = false;
+
+		function updateTransform() {
+			const x = controls.x.valueAsNumber;
+			const y = controls.y.valueAsNumber;
+			const scale = Number(controls.scale.value);
+			const angle = Number(controls.angle.value);
+			document.getElementById("scale-value").textContent = scale.toFixed(2);
+			document.getElementById("angle-value").textContent = angle;
+			const valid = Number.isFinite(x) && Number.isFinite(y);
+			document.getElementById("center-error").textContent = valid ? "" : "中心座標に有限の数値を入力してください。";
+			if (!valid) return;
+			if (masao) masao.setScreenTransform(x, y, scale, angle);
+		}
+
+		Object.values(controls).forEach(input => input.addEventListener("input", updateTransform));
+		const controlPanel = document.querySelector(".controls");
+		controlPanel.addEventListener("keydown", event => event.stopPropagation());
+		controlPanel.addEventListener("keyup", event => event.stopPropagation());
+		controlPanel.addEventListener("focusin", () => { if (masao) masao.releaseAll(); });
+		document.getElementById("reset").addEventListener("click", () => {
+			controls.x.value = 256;
+			controls.y.value = 160;
+			controls.scale.value = 1;
+			controls.angle.value = 0;
+			if (masao) masao.resetScreenTransform();
+			updateTransform();
+		});
+
+		const rows = Array(30).fill(".".repeat(60));
+		function put(row, column, text) {
+			rows[row] = rows[row].slice(0, column) + text + rows[row].slice(column + text.length);
+		}
+		put(22, 3, "12");
+		put(22, 21, "12");
+		put(23, 8, "999");
+		put(24, 7, "aaaaa");
+		put(24, 20, "999");
+		put(25, 19, "aaaaa");
+		put(26, 13, "999");
+		put(27, 12, "aaaaa");
+		put(28, 1, "A");
+		put(28, 26, "B");
+		rows[29] = "b".repeat(60);
+		const params = { time_max: "0", score_v: "1", se_switch: "2" };
+		rows.forEach((row, i) => { params["map0-" + i] = row; });
+
+		const game = new CanvasMasao.Game(params, "game", {
+			userJSCallback: function (graphics, mode, viewX, viewY, api) {
+				if (masao !== api) {
+					masao = api;
+					hudInitialized = false;
+					updateTransform();
+				}
+				if (mode < 100 || mode >= 200) {
+					hudInitialized = false;
+				} else if (!hudInitialized && api.getMyXReal() >= 0) {
+					api.showMyHP("HP");
+					api.setMyMaxHP(10);
+					api.showGauge(150, "GAUGE");
+					api.setJetFuel(80);
+					api.setGrenadeCount(3);
+					api.setAthletic(1, 28, 245);
+					api.setAthletic(1, 28, 246);
+					hudInitialized = true;
+				}
+			}
+		});
+		let playingAtPointerDown = false;
+		game.__canvas.addEventListener("pointerdown", () => {
+			playingAtPointerDown = !!masao && masao.getMode() >= 100 && masao.getMode() < 200;
+		});
+		game.__canvas.addEventListener("click", event => {
+			if (!masao) return;
+			if (!playingAtPointerDown) {
+				if (masao.getMode() === 1) masao.startGame();
+				return;
+			}
+			if (masao.getMode() < 100 || masao.getMode() >= 200) return;
+			const rect = game.__canvas.getBoundingClientRect();
+			controls.x.value = Math.round((event.clientX - rect.left) * game.__canvas.width / rect.width);
+			controls.y.value = Math.round((event.clientY - rect.top) * game.__canvas.height / rect.height);
+			updateTransform();
+		});
+	</script>
+</body>
+</html>
