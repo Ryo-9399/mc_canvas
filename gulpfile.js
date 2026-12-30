@@ -6,7 +6,8 @@ const composer = require("gulp-uglify/composer");
 const minify = composer(uglifyes, console);
 const webpack = require("webpack");
 const webpackStream = require("webpack-stream");
-const typescript = require("gulp-typescript");
+const { spawn } = require("child_process");
+const path = require("path");
 
 const webpackConfig = require("./webpack.config");
 
@@ -14,11 +15,10 @@ gulp.task(
 	"fx",
 	gulp.series(
 		function compile() {
-			const tsconfig = require("./Sources/tsconfig.json");
-			return gulp
-				.src("./Sources/**/*.ts")
-				.pipe(typescript(tsconfig.compilerOptions))
-				.pipe(gulp.dest("./dist/fx/"));
+			const tsc = path.join(path.dirname(require.resolve("typescript/package.json")), "bin", "tsc");
+			return spawn(process.execPath, [tsc, "-p", path.join(__dirname, "Sources", "tsconfig.json")], {
+				stdio: "inherit"
+			});
 		},
 		function bundle() {
 			webpackConfig.entry = "./dist/fx/index.js";
